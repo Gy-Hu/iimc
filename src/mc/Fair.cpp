@@ -93,7 +93,8 @@ namespace {
       gd(1.0), lcnt(0), ld(2.0), consM(NULL), consV(NULL), trivial(false),
       records(_records), recordProofs(true),
       resolveWeights(OnlineFeatureCount, 0.0),
-      proofWeights(OnlineFeatureCount, 0.0), onlineExamples(0)
+      proofWeights(OnlineFeatureCount, 0.0), onlineExamples(0),
+      unitSliceAttempts(0), unitSliceTimeouts(0)
     {
       _ev->begin_local();
       if (!opts.statsFile.empty()) {
@@ -265,6 +266,8 @@ namespace {
     vector<double> resolveWeights;
     vector<double> proofWeights;
     unsigned onlineExamples;
+    unsigned unitSliceAttempts;
+    unsigned unitSliceTimeouts;
   };
 
   void printVector(State & st, const vector<ID> & c) {
@@ -362,7 +365,15 @@ namespace {
   }
 
   void learnAttempt(State & st, const vector<double> & features,
-                    bool resolved, bool proof) {
+                    bool resolved, bool proof, int timeout) {
+    if (st.opts.schedule == "adaptive-slice") {
+      if (timeout == 1) {
+        ++st.unitSliceAttempts;
+        if (!resolved)
+          ++st.unitSliceTimeouts;
+      }
+      return;
+    }
     if ((st.opts.schedule != "online" &&
          st.opts.schedule != "probe-online" &&
          st.opts.schedule != "probe-budget") || features.empty())
@@ -1259,6 +1270,10 @@ namespace {
 
         vector<bool> sched(1+skel.size(), false);
         st.opts.ic3_opts.timeout = 1;
+        if (st.opts.schedule == "adaptive-slice" &&
+            st.unitSliceAttempts >= 8 &&
+            6 * st.unitSliceTimeouts >= st.unitSliceAttempts)
+          st.opts.ic3_opts.timeout = 2;
         int todo = sched.size();
 
         bool gfirst;
@@ -1374,7 +1389,8 @@ namespace {
                            proved ? "proof" : "reachable",
                            attemptStart,
                            incrBefore, incr[i].size());
-                learnAttempt(st, attemptFeatures, true, proved);
+                learnAttempt(st, attemptFeatures, true, proved,
+                             st.opts.ic3_opts.timeout);
                 if (proved) {
                   addGlobalProof(st, proof);
                   st.gd /= .7;
@@ -1401,7 +1417,8 @@ namespace {
                            proved ? "proof" : "reachable",
                            attemptStart,
                            incrBefore, incr[i].size());
-                learnAttempt(st, attemptFeatures, true, proved);
+                learnAttempt(st, attemptFeatures, true, proved,
+                             st.opts.ic3_opts.timeout);
                 if (proved) {
                   for (unsigned k = 0; k < proofs.size(); ++k)
                     addCycleProof(st, proofs[k], 
@@ -1420,7 +1437,8 @@ namespace {
                          st.opts.ic3_opts.timeout, "timeout",
                          attemptStart,
                          incrBefore, incr[i].size());
-              learnAttempt(st, attemptFeatures, false, false);
+              learnAttempt(st, attemptFeatures, false, false,
+                           st.opts.ic3_opts.timeout);
               if (st.m.verbosity() > Options::Terse) {
                 ostringstream oss;
                 oss << "timeout (" << st.opts.ic3_opts.timeout << ")" << endl;
