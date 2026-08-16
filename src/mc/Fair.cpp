@@ -376,6 +376,7 @@ namespace {
     }
     if (st.opts.schedule == "learned-slice" ||
         st.opts.schedule == "learned-global" ||
+        st.opts.schedule == "learned-safe" ||
         st.opts.schedule == "learned-distance") {
       // Learn whether a task completes within the one-second probe.  Boosted
       // attempts are deliberately excluded so their larger budget does not
@@ -1334,6 +1335,7 @@ namespace {
             if (sched[i]) continue;
             if ((st.opts.schedule == "learned-slice" ||
                  st.opts.schedule == "learned-global" ||
+                 st.opts.schedule == "learned-safe" ||
                  st.opts.schedule == "learned-distance") && todo > 1)
               st.opts.ic3_opts.timeout = roundTimeout;
             if (st.opts.schedule == "probe-budget" && todo > 1) {
@@ -1400,13 +1402,16 @@ namespace {
                 skelIndex = globalTarget(st, skel, randomTarget, round);
                 if (onlineSchedule || st.opts.schedule == "learned-slice" ||
                     st.opts.schedule == "learned-global" ||
+                    st.opts.schedule == "learned-safe" ||
                     st.opts.schedule == "learned-distance")
                   attemptFeatures = onlineFeatures(
                     st, i, skelIndex, skel, round, st.opts.ic3_opts.timeout,
                     incrBefore);
                 if ((st.opts.schedule == "learned-slice" ||
                      st.opts.schedule == "learned-global" ||
-                     st.opts.schedule == "learned-distance") &&
+                     st.opts.schedule == "learned-distance" ||
+                     (st.opts.schedule == "learned-safe" &&
+                      skel.size() >= 4)) &&
                     round == 0 && st.onlineExamples >= 8 &&
                     logistic(st.resolveWeights, attemptFeatures) < 0.65)
                   st.opts.ic3_opts.timeout = 2;
@@ -1436,6 +1441,7 @@ namespace {
                 vector<Transition> trace;
                 if (onlineSchedule || st.opts.schedule == "learned-slice" ||
                     st.opts.schedule == "learned-global" ||
+                    st.opts.schedule == "learned-safe" ||
                     st.opts.schedule == "learned-distance")
                   attemptFeatures = onlineFeatures(
                     st, i, 0, skel, round, st.opts.ic3_opts.timeout,
@@ -1512,6 +1518,7 @@ namespace {
             st.opts.ic3_opts.timeout = roundTimeout;
           if ((st.opts.schedule == "learned-slice" ||
                st.opts.schedule == "learned-global" ||
+               st.opts.schedule == "learned-safe" ||
                st.opts.schedule == "learned-distance") && todo > 1)
             st.opts.ic3_opts.timeout = roundTimeout;
           st.opts.ic3_opts.timeout *= 2;

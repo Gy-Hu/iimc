@@ -26,8 +26,8 @@ if (( first_seconds <= 0 || first_seconds >= timeout_seconds )); then
   echo "PORTFOLIO_FIRST_SECONDS must be between 1 and TIMEOUT_SECONDS-1" >&2
   exit 2
 fi
-if [[ ! "${first_schedule}" =~ ^(random|distance|learned-global|learned-distance)$ ||
-      ! "${second_schedule}" =~ ^(random|distance|learned-global|learned-distance)$ ]]; then
+if [[ ! "${first_schedule}" =~ ^(random|distance|learned-global|learned-safe|learned-distance)$ ||
+      ! "${second_schedule}" =~ ^(random|distance|learned-global|learned-safe|learned-distance)$ ]]; then
   echo "unsupported portfolio schedule" >&2
   exit 2
 fi
