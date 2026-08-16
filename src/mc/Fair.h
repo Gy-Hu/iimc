@@ -57,6 +57,7 @@ POSSIBILITY OF SUCH DAMAGE.
 #include "StuckAt.h"
 
 #include <ostream>
+#include <string>
 #include <boost/program_options.hpp>
 
 /** namespace of Fair */
@@ -75,6 +76,7 @@ namespace Fair {
       iictl = false;
       timeout = opts["fair_timeout"].as<int>();
       doPhase = opts.count("fair_phase") > 0;
+      statsFile = opts["fair_stats"].as<std::string>();
     }
     IC3::IC3Options ic3_opts;
     int k;
@@ -86,6 +88,7 @@ namespace Fair {
     bool iictl;
     int timeout;
     bool doPhase;
+    std::string statsFile;
   };
 
   MC::ReturnValue check(Model & m, FairOptions & opts, Lasso * lasso = NULL,

@@ -633,6 +633,9 @@ namespace Options {
 
       ("fair_timeout", value<int>()->default_value(-1), "fair option: set timeout")
 
+      ("fair_stats", value<string>()->default_value(""),
+       "fair option: write per-attempt scheduling statistics to a TSV file")
+
       ("fair_weakenPfEfrt", value<int>()->default_value(0), "fair option: 0 disables joining-like behavior in proof weakening")
 
       ("fair_pp_timeout", value<int>()->default_value(10), "fair option: timeout for proof strengthening/weakening")

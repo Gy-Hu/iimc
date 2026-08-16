@@ -44,6 +44,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 #include <sstream>
 #include <stdlib.h>
+#include <fstream>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -90,6 +91,16 @@ namespace {
       records(_records), recordProofs(true)
     {
       _ev->begin_local();
+      if (!opts.statsFile.empty()) {
+        stats.open(opts.statsFile.c_str());
+        if (stats)
+          stats << "round\ttask\tkind\tskel_index\tskeleton_size\tfair_index"
+                << "\tfair_sets\tliterals\tsource_positive\ttarget_positive"
+                << "\thamming\ttimeout_seconds\toutcome\tcpu_seconds"
+                << "\tincr_before\tincr_after\n";
+        else if (m.verbosity() > Options::Silent)
+          cerr << "Fair: cannot open stats file " << opts.statsFile << endl;
+      }
       for (vector<Record>::const_iterator it = records.begin();
            it != records.end(); ++it)
         switch (it->pt) {
@@ -245,6 +256,7 @@ namespace {
 
     vector<Record> & records;
     bool recordProofs;
+    ofstream stats;
   };
 
   void printVector(State & st, const vector<ID> & c) {
@@ -255,6 +267,53 @@ namespace {
       oss << endl;
       cout << oss.str();
     }
+  }
+
+  unsigned positiveLiterals(State & st, const vector<ID> & cube) {
+    unsigned positives = 0;
+    for (vector<ID>::const_iterator it = cube.begin(); it != cube.end(); ++it)
+      if (st.ev.op(*it) != Expr::Not)
+        ++positives;
+    return positives;
+  }
+
+  unsigned hammingDistance(const vector<ID> & lhs, const vector<ID> & rhs) {
+    assert(lhs.size() == rhs.size());
+    unsigned distance = 0;
+    for (unsigned i = 0; i < lhs.size(); ++i)
+      if (lhs[i] != rhs[i])
+        ++distance;
+    return distance;
+  }
+
+  void logAttempt(State & st, unsigned round, unsigned task,
+                  unsigned skelIndex, const vector< vector<ID> > & skel,
+                  int timeout, const char * outcome, int64_t attemptStart,
+                  unsigned incrBefore, unsigned incrAfter) {
+    if (!st.stats)
+      return;
+
+    double cpuSeconds =
+      (Util::get_thread_cpu_time() - attemptStart) / 1000000.0;
+
+    const bool global = task == 0;
+    const vector<ID> & target = global ? skel[skelIndex]
+                                      : skel[task % skel.size()];
+    int sourcePositive = -1;
+    int hamming = -1;
+    if (!global) {
+      const vector<ID> & source = skel[task - 1];
+      sourcePositive = positiveLiterals(st, source);
+      hamming = hammingDistance(source, target);
+    }
+
+    st.stats << round << '\t' << task << '\t'
+             << (global ? "global" : "cycle") << '\t' << skelIndex << '\t'
+             << skel.size() << '\t' << st.fairIndex << '\t'
+             << st.fairSets.size() << '\t' << target.size() << '\t'
+             << sourcePositive << '\t' << positiveLiterals(st, target) << '\t'
+             << hamming << '\t' << timeout << '\t' << outcome << '\t'
+             << cpuSeconds << '\t' << incrBefore << '\t' << incrAfter << endl;
   }
 
   ID fairVar(State & st, ID var, unsigned fi) {
@@ -1032,6 +1091,7 @@ namespace {
         //be checked (randomly selected)
         unsigned skelIndex = 0; 
         vector< vector<IC3::CubeSet> > incr(sched.size(), vector<IC3::CubeSet>());
+        unsigned round = 0;
         while (true) {
           if (st.m.options().count("fair_xincr"))
             for (unsigned x = 0; x < incr.size(); ++x)
@@ -1088,6 +1148,8 @@ namespace {
                 throw Timeout();
               }
             }
+            int64_t attemptStart = st.stats ? Util::get_thread_cpu_time() : 0;
+            unsigned incrBefore = incr[i].size();
             try {
               // HACK: LR patterns
               if (!st.opts.iictl)
@@ -1101,9 +1163,15 @@ namespace {
                 SAT::Clauses proof;
                 vector<Transition> trace;
                 skelIndex = Random::rand() % skel.size();
-                if (globalReach(st, skel[skelIndex], 
-                                proof, st.opts.printCex ? &trace : NULL,
-                                incr[i])) {
+                bool proved = globalReach(st, skel[skelIndex],
+                                           proof, st.opts.printCex ? &trace : NULL,
+                                           incr[i]);
+                logAttempt(st, round, i, skelIndex, skel,
+                           st.opts.ic3_opts.timeout,
+                           proved ? "proof" : "reachable",
+                           attemptStart,
+                           incrBefore, incr[i].size());
+                if (proved) {
                   addGlobalProof(st, proof);
                   st.gd /= .7;
                   if (st.gd > 1.0) st.gd = 1.0;
@@ -1117,9 +1185,15 @@ namespace {
               else {
                 vector<SAT::Clauses> proofs;
                 vector<Transition> trace;
-                if (cycleReach(st, skel[i-1], skel[i % skel.size()],
-                               proofs, st.opts.printCex ? &trace : NULL,
-                               incr[i])) {
+                bool proved = cycleReach(st, skel[i-1], skel[i % skel.size()],
+                                          proofs, st.opts.printCex ? &trace : NULL,
+                                          incr[i]);
+                logAttempt(st, round, i, i - 1, skel,
+                           st.opts.ic3_opts.timeout,
+                           proved ? "proof" : "reachable",
+                           attemptStart,
+                           incrBefore, incr[i].size());
+                if (proved) {
                   for (unsigned k = 0; k < proofs.size(); ++k)
                     addCycleProof(st, proofs[k], 
                                   skel.size() == 1 ? &skel[i-1] : NULL);
@@ -1133,6 +1207,10 @@ namespace {
               if (--todo == 1) st.opts.ic3_opts.timeout = -1;
             }
             catch (Timeout const & t) {
+              logAttempt(st, round, i, i == 0 ? skelIndex : i - 1, skel,
+                         st.opts.ic3_opts.timeout, "timeout",
+                         attemptStart,
+                         incrBefore, incr[i].size());
               if (st.m.verbosity() > Options::Terse) {
                 ostringstream oss;
                 oss << "timeout (" << st.opts.ic3_opts.timeout << ")" << endl;
@@ -1168,6 +1246,7 @@ namespace {
             return false;
           }
           st.opts.ic3_opts.timeout *= 2;
+          ++round;
           if (st.opts.timeout > 0) {
             int64_t sofar = Util::get_thread_cpu_time() - stime;
             int remTime = st.opts.timeout - sofar / 1000000;
