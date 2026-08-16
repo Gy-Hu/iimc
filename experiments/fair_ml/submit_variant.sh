@@ -12,7 +12,6 @@ memory_mb=${MEMORY_MB:-16384}
 seed=${SEED:-1}
 array_chunk=${ARRAY_CHUNK:-120}
 fair_stats=${FAIR_STATS:-1}
-extra_iimc_args=("$@")
 
 git_repo() {
   (cd "${repo_dir}" && git "$@")
@@ -76,7 +75,9 @@ wall_minutes=$(((timeout_seconds + 10 + 59) / 60 + 1))
   echo "array_chunk=${array_chunk}"
   echo "fair_stats=${fair_stats}"
   printf 'extra_iimc_args='
-  printf '%q ' "${extra_iimc_args[@]}"
+  if (( $# > 0 )); then
+    printf '%q ' "$@"
+  fi
   printf '\n'
   echo "submitted_from=$(hostname -f)"
   echo "submitted_at_utc=${timestamp}"
@@ -106,7 +107,7 @@ for (( start=1; start<=case_count; start+=array_chunk )); do
     "${repo_dir}/lib" \
     "${timeout_seconds}" \
     "${seed}" \
-    "${extra_iimc_args[@]}")
+    "$@")
 
   printf '%s\n' "${submit_output}" | tee -a "${run_dir}/submission.txt"
 done
