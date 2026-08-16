@@ -14,6 +14,8 @@ array_chunk=${ARRAY_CHUNK:-120}
 fair_stats=${FAIR_STATS:-1}
 pending_ceiling=${PENDING_CEILING:-145}
 pending_poll_seconds=${PENDING_POLL_SECONDS:-30}
+runner=${RUNNER:-"${script_dir}/run_case.sh"}
+portfolio_first_seconds=${PORTFOLIO_FIRST_SECONDS:-}
 
 git_repo() {
   (cd "${repo_dir}" && git "$@")
@@ -29,6 +31,10 @@ if [[ ! -f "${manifest}" ]]; then
 fi
 if [[ ! -x "${repo_dir}/iimc" ]]; then
   echo "IImc binary not found or not executable: ${repo_dir}/iimc" >&2
+  exit 2
+fi
+if [[ ! -x "${runner}" ]]; then
+  echo "runner not found or not executable: ${runner}" >&2
   exit 2
 fi
 if [[ "${array_chunk}" -le 0 || "${array_chunk}" -gt 150 ]]; then
@@ -80,6 +86,8 @@ fi
 
 cp "${repo_dir}/iimc" "${run_dir}/iimc-run"
 chmod +x "${run_dir}/iimc-run"
+cp "${runner}" "${run_dir}/runner.sh"
+chmod +x "${run_dir}/runner.sh"
 cp "${manifest}" "${run_dir}/manifest.txt"
 git_repo diff --binary > "${run_dir}/source.diff"
 git_repo status --short > "${run_dir}/git-status.txt"
@@ -99,6 +107,8 @@ wall_minutes=$(((timeout_seconds + 10 + 59) / 60 + 1))
   echo "array_chunk=${array_chunk}"
   echo "pending_ceiling=${pending_ceiling}"
   echo "fair_stats=${fair_stats}"
+  echo "runner=$(basename "${runner}")"
+  echo "portfolio_first_seconds=${portfolio_first_seconds}"
   printf 'extra_iimc_args='
   if (( $# > 0 )); then
     printf '%q ' "$@"
@@ -127,7 +137,8 @@ for (( start=1; start<=case_count; start+=array_chunk )); do
     -oo "${run_dir}/lsf/%J.%I.out" \
     -eo "${run_dir}/lsf/%J.%I.err" \
     env FAIR_STATS="${fair_stats}" \
-    "${script_dir}/run_case.sh" \
+    PORTFOLIO_FIRST_SECONDS="${portfolio_first_seconds}" \
+    "${run_dir}/runner.sh" \
     "${run_dir}/manifest.txt" \
     "${run_dir}" \
     "${run_dir}/iimc-run" \
