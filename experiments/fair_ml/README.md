@@ -15,7 +15,8 @@ CPU-only learner. Every experiment uses the same manifest and scoring code.
 * Result `0` or `1`: solved; result `2`, timeout, crash, or missing result: unsolved.
 * PAR-2: solved wall time (capped at 1000 seconds), otherwise 2000 seconds.
 * A fixed IImc random seed is recorded for repeatability.
-* LSF applies an outer wall-time guard slightly beyond FAIR's internal timeout.
+* GNU `timeout` enforces the exact wall-time budget; LSF only provides cleanup
+  headroom if the wrapper itself becomes stuck.
 
 ## Baseline
 

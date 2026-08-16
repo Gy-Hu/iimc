@@ -31,14 +31,13 @@ stdout_file="${run_dir}/stdout/${case_id}.out"
 stderr_file="${run_dir}/stderr/${case_id}.err"
 result_file="${run_dir}/results/${case_id}.tsv"
 tmp_result="${result_file}.tmp.$$"
-outer_timeout=$((timeout_seconds + 20))
 
 mkdir -p "${run_dir}/stdout" "${run_dir}/stderr" "${run_dir}/results"
 export LD_LIBRARY_PATH="${lib_dir}:${LD_LIBRARY_PATH:-}"
 
 start=$(date +%s.%N)
 set +e
-timeout --signal=TERM --kill-after=10s "${outer_timeout}s" \
+timeout --signal=TERM --kill-after=10s "${timeout_seconds}s" \
   "${iimc_bin}" -v 0 -r "${seed}" -t fair \
   --fair_timeout "${timeout_seconds}" --thread_limit 1 \
   "${benchmark}" >"${stdout_file}" 2>"${stderr_file}"

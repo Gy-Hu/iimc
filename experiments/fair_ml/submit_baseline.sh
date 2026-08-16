@@ -38,13 +38,13 @@ git -C "${repo_dir}" diff --binary > "${run_dir}/source.diff"
 git -C "${repo_dir}" status --short > "${run_dir}/git-status.txt"
 sha256sum "${run_dir}/iimc-baseline" > "${run_dir}/binary.sha256"
 
-wall_minutes=$(((timeout_seconds + 20 + 59) / 60 + 1))
+wall_minutes=$(((timeout_seconds + 10 + 59) / 60 + 1))
 cat > "${run_dir}/metadata.txt" <<EOF
 kind=baseline
 git_commit=$(git -C "${repo_dir}" rev-parse HEAD)
 queue=${queue}
 timeout_seconds=${timeout_seconds}
-outer_timeout_seconds=$((timeout_seconds + 20))
+outer_timeout_seconds=${timeout_seconds}
 max_parallel=${max_parallel}
 memory_mb=${memory_mb}
 seed=${seed}
