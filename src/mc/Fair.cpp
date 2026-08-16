@@ -43,6 +43,7 @@ POSSIBILITY OF SUCH DAMAGE.
 #include "Random.h"
 
 #include <algorithm>
+#include <cmath>
 #include <sstream>
 #include <stdlib.h>
 #include <fstream>
@@ -71,6 +72,7 @@ namespace {
   };
 
   enum ProofType { Stem, CycleP, CycleN };
+  const unsigned OnlineFeatureCount = 12;
   class Record {
   public:
     Record(SAT::Clauses & _p, ProofType _pt) : proof(_p), pt(_pt), dup(false) {}
@@ -89,7 +91,9 @@ namespace {
       full_fairM(NULL), full_fairV(NULL), 
       fairIndex(0), k(opts.k), c_k(opts.k),
       gd(1.0), lcnt(0), ld(2.0), consM(NULL), consV(NULL), trivial(false),
-      records(_records), recordProofs(true)
+      records(_records), recordProofs(true),
+      resolveWeights(OnlineFeatureCount, 0.0),
+      proofWeights(OnlineFeatureCount, 0.0), onlineExamples(0)
     {
       _ev->begin_local();
       if (!opts.statsFile.empty()) {
@@ -258,6 +262,9 @@ namespace {
     vector<Record> & records;
     bool recordProofs;
     ofstream stats;
+    vector<double> resolveWeights;
+    vector<double> proofWeights;
+    unsigned onlineExamples;
   };
 
   void printVector(State & st, const vector<ID> & c) {
@@ -287,10 +294,108 @@ namespace {
     return distance;
   }
 
+  unsigned leastPositiveTarget(State & st,
+                               const vector< vector<ID> > & skel) {
+    unsigned best = 0;
+    unsigned bestPositive = positiveLiterals(st, skel[0]);
+    for (unsigned i = 1; i < skel.size(); ++i) {
+      unsigned positives = positiveLiterals(st, skel[i]);
+      if (positives < bestPositive) {
+        best = i;
+        bestPositive = positives;
+      }
+    }
+    return best;
+  }
+
+  vector<double> onlineFeatures(State & st, unsigned task,
+                                unsigned globalIndex,
+                                const vector< vector<ID> > & skel,
+                                unsigned round, int timeout,
+                                unsigned incrSize) {
+    const bool global = task == 0;
+    const vector<ID> & target = global ? skel[globalIndex]
+                                      : skel[task % skel.size()];
+    const double literals = target.empty() ? 1.0 : target.size();
+    const double logBudget = log(1001.0);
+    vector<double> x(OnlineFeatureCount, 0.0);
+    x[0] = 1.0;
+    x[1] = global ? 1.0 : 0.0;
+    x[2] = min(1.0, log(1.0 + skel.size()) / log(17.0));
+    x[3] = st.fairSets.empty() ? 0.0
+                               : double(st.fairIndex) / st.fairSets.size();
+    x[4] = min(1.0, log(1.0 + literals) / log(4097.0));
+    x[5] = positiveLiterals(st, target) / literals;
+    if (!global) {
+      const vector<ID> & source = skel[task - 1];
+      x[6] = positiveLiterals(st, source) / literals;
+      x[7] = hammingDistance(source, target) / literals;
+    }
+    x[8] = timeout < 0 ? 1.0
+                       : min(1.0, log(1.0 + timeout) / logBudget);
+    x[9] = min(1.0, round / 6.0);
+    x[10] = incrSize > 0 ? 1.0 : 0.0;
+    x[11] = min(1.0, log(1.0 + incrSize) / log(33.0));
+    return x;
+  }
+
+  double logistic(const vector<double> & weights,
+                  const vector<double> & features) {
+    double value = 0.0;
+    for (unsigned i = 0; i < weights.size(); ++i)
+      value += weights[i] * features[i];
+    value = max(-20.0, min(20.0, value));
+    return 1.0 / (1.0 + exp(-value));
+  }
+
+  double onlineScore(State & st, const vector<double> & features) {
+    return logistic(st.resolveWeights, features)
+           + 2.0 * logistic(st.proofWeights, features);
+  }
+
+  void updateOnlineWeights(vector<double> & weights,
+                           const vector<double> & features,
+                           double label, double rate) {
+    const double error = label - logistic(weights, features);
+    for (unsigned i = 0; i < weights.size(); ++i)
+      weights[i] += rate * (error * features[i] - 0.0001 * weights[i]);
+  }
+
+  void learnAttempt(State & st, const vector<double> & features,
+                    bool resolved, bool proof) {
+    if (st.opts.schedule != "online" || features.empty())
+      return;
+    const double rate = 0.15 / sqrt(1.0 + st.onlineExamples / 32.0);
+    updateOnlineWeights(st.resolveWeights, features, resolved ? 1.0 : 0.0,
+                        rate);
+    updateOnlineWeights(st.proofWeights, features, proof ? 1.0 : 0.0, rate);
+    ++st.onlineExamples;
+  }
+
+  struct RankedTask {
+    double score;
+    unsigned hamming;
+    unsigned positives;
+    unsigned task;
+  };
+
+  bool betterRankedTask(const RankedTask & lhs, const RankedTask & rhs) {
+    if (lhs.score != rhs.score)
+      return lhs.score > rhs.score;
+    if (lhs.hamming != rhs.hamming)
+      return lhs.hamming < rhs.hamming;
+    if (lhs.positives != rhs.positives)
+      return lhs.positives < rhs.positives;
+    return lhs.task < rhs.task;
+  }
+
   vector<unsigned> taskOrder(State & st, const vector< vector<ID> > & skel,
-                             bool gfirst, unsigned offset) {
+                             bool gfirst, unsigned offset, unsigned round,
+                             int timeout,
+                             const vector< vector<IC3::CubeSet> > & incr) {
     vector<unsigned> order;
-    if (st.opts.schedule == "distance") {
+    if (st.opts.schedule == "distance" ||
+        (st.opts.schedule == "online" && st.onlineExamples < 8)) {
       order.push_back(0);
       vector< pair< pair<unsigned, unsigned>, unsigned> > cycleTasks;
       for (unsigned task = 1; task <= skel.size(); ++task) {
@@ -303,6 +408,29 @@ namespace {
       sort(cycleTasks.begin(), cycleTasks.end());
       for (unsigned i = 0; i < cycleTasks.size(); ++i)
         order.push_back(cycleTasks[i].second);
+      return order;
+    }
+
+    if (st.opts.schedule == "online") {
+      const unsigned globalIndex = leastPositiveTarget(st, skel);
+      vector<RankedTask> ranked;
+      for (unsigned task = 0; task <= skel.size(); ++task) {
+        const vector<ID> & target = task == 0 ? skel[globalIndex]
+                                             : skel[task % skel.size()];
+        RankedTask candidate;
+        candidate.task = task;
+        candidate.hamming = task == 0
+                            ? 0
+                            : hammingDistance(skel[task - 1], target);
+        candidate.positives = positiveLiterals(st, target);
+        candidate.score = onlineScore(
+          st, onlineFeatures(st, task, globalIndex, skel, round, timeout,
+                             incr[task].size()));
+        ranked.push_back(candidate);
+      }
+      sort(ranked.begin(), ranked.end(), betterRankedTask);
+      for (unsigned i = 0; i < ranked.size(); ++i)
+        order.push_back(ranked[i].task);
       return order;
     }
 
@@ -322,19 +450,9 @@ namespace {
 
   unsigned globalTarget(State & st, const vector< vector<ID> > & skel,
                         unsigned randomTarget) {
-    if (st.opts.schedule != "distance")
+    if (st.opts.schedule != "distance" && st.opts.schedule != "online")
       return randomTarget;
-
-    unsigned best = 0;
-    unsigned bestPositive = positiveLiterals(st, skel[0]);
-    for (unsigned i = 1; i < skel.size(); ++i) {
-      unsigned positives = positiveLiterals(st, skel[i]);
-      if (positives < bestPositive) {
-        best = i;
-        bestPositive = positives;
-      }
-    }
-    return best;
+    return leastPositiveTarget(st, skel);
   }
 
   void logAttempt(State & st, unsigned round, unsigned task,
@@ -1137,17 +1255,23 @@ namespace {
         else
           gfirst = Random::rand() < st.gd * INT_MAX;
         unsigned offset = Random::rand() % skel.size(), i;
-        vector<unsigned> order = taskOrder(st, skel, gfirst, offset);
         vector< vector<Transition> > traces(sched.size());
         //The index of the skeleton state for which global reachability is to
         //be checked (randomly selected)
         unsigned skelIndex = 0; 
         vector< vector<IC3::CubeSet> > incr(sched.size(), vector<IC3::CubeSet>());
+        vector<unsigned> order;
+        if (st.opts.schedule != "online")
+          order = taskOrder(st, skel, gfirst, offset, 0,
+                            st.opts.ic3_opts.timeout, incr);
         unsigned round = 0;
         while (true) {
           if (st.m.options().count("fair_xincr"))
             for (unsigned x = 0; x < incr.size(); ++x)
               incr[x].clear();
+          if (st.opts.schedule == "online")
+            order = taskOrder(st, skel, gfirst, offset, round,
+                              st.opts.ic3_opts.timeout, incr);
           if (st.m.verbosity() > Options::Terse) {
             ostringstream oss;
             oss << "Fair: incremental levels are ";
@@ -1193,6 +1317,7 @@ namespace {
             }
             int64_t attemptStart = st.stats ? Util::get_thread_cpu_time() : 0;
             unsigned incrBefore = incr[i].size();
+            vector<double> attemptFeatures;
             try {
               // HACK: LR patterns
               if (!st.opts.iictl)
@@ -1207,6 +1332,10 @@ namespace {
                 vector<Transition> trace;
                 unsigned randomTarget = Random::rand() % skel.size();
                 skelIndex = globalTarget(st, skel, randomTarget);
+                if (st.opts.schedule == "online")
+                  attemptFeatures = onlineFeatures(
+                    st, i, skelIndex, skel, round, st.opts.ic3_opts.timeout,
+                    incrBefore);
                 bool proved = globalReach(st, skel[skelIndex],
                                            proof, st.opts.printCex ? &trace : NULL,
                                            incr[i]);
@@ -1215,6 +1344,7 @@ namespace {
                            proved ? "proof" : "reachable",
                            attemptStart,
                            incrBefore, incr[i].size());
+                learnAttempt(st, attemptFeatures, true, proved);
                 if (proved) {
                   addGlobalProof(st, proof);
                   st.gd /= .7;
@@ -1229,6 +1359,10 @@ namespace {
               else {
                 vector<SAT::Clauses> proofs;
                 vector<Transition> trace;
+                if (st.opts.schedule == "online")
+                  attemptFeatures = onlineFeatures(
+                    st, i, 0, skel, round, st.opts.ic3_opts.timeout,
+                    incrBefore);
                 bool proved = cycleReach(st, skel[i-1], skel[i % skel.size()],
                                           proofs, st.opts.printCex ? &trace : NULL,
                                           incr[i]);
@@ -1237,6 +1371,7 @@ namespace {
                            proved ? "proof" : "reachable",
                            attemptStart,
                            incrBefore, incr[i].size());
+                learnAttempt(st, attemptFeatures, true, proved);
                 if (proved) {
                   for (unsigned k = 0; k < proofs.size(); ++k)
                     addCycleProof(st, proofs[k], 
@@ -1255,6 +1390,7 @@ namespace {
                          st.opts.ic3_opts.timeout, "timeout",
                          attemptStart,
                          incrBefore, incr[i].size());
+              learnAttempt(st, attemptFeatures, false, false);
               if (st.m.verbosity() > Options::Terse) {
                 ostringstream oss;
                 oss << "timeout (" << st.opts.ic3_opts.timeout << ")" << endl;
