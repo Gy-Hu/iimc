@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo_dir=$(cd "${script_dir}/../.." && pwd)
+manifest=${MANIFEST:-"${script_dir}/workloads/hwmcc17-live.manifest"}
+run_label=${RUN_LABEL:-pilot}
+queue=${QUEUE:-bmcpu}
+timeout_seconds=${TIMEOUT_SECONDS:-60}
+max_parallel=${MAX_PARALLEL:-40}
+memory_mb=${MEMORY_MB:-16384}
+seed=${SEED:-1}
+array_chunk=${ARRAY_CHUNK:-120}
+fair_stats=${FAIR_STATS:-1}
+extra_iimc_args=("$@")
+
+git_repo() {
+  (cd "${repo_dir}" && git "$@")
+}
+
+if [[ ! "${run_label}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+  echo "RUN_LABEL may contain only letters, digits, dot, underscore, and dash" >&2
+  exit 2
+fi
+if [[ ! -f "${manifest}" ]]; then
+  echo "manifest not found: ${manifest}" >&2
+  exit 2
+fi
+if [[ ! -x "${repo_dir}/iimc" ]]; then
+  echo "IImc binary not found or not executable: ${repo_dir}/iimc" >&2
+  exit 2
+fi
+if [[ "${array_chunk}" -le 0 || "${array_chunk}" -gt 150 ]]; then
+  echo "ARRAY_CHUNK must be between 1 and the cluster array limit (150)" >&2
+  exit 2
+fi
+if [[ "${fair_stats}" != "0" && "${fair_stats}" != "1" ]]; then
+  echo "FAIR_STATS must be 0 or 1" >&2
+  exit 2
+fi
+
+case_count=$(wc -l < "${manifest}" | tr -d ' ')
+if [[ "${case_count}" -eq 0 ]]; then
+  echo "empty manifest: ${manifest}" >&2
+  exit 2
+fi
+
+commit=$(git_repo rev-parse --short HEAD)
+timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+run_name="${run_label}_${commit}_${timestamp}"
+run_dir="${script_dir}/runs/${run_name}"
+mkdir -p "${run_dir}/lsf" "${run_dir}/stdout" \
+  "${run_dir}/stderr" "${run_dir}/results"
+if [[ "${fair_stats}" == "1" ]]; then
+  mkdir -p "${run_dir}/stats"
+fi
+
+cp "${repo_dir}/iimc" "${run_dir}/iimc-run"
+chmod +x "${run_dir}/iimc-run"
+cp "${manifest}" "${run_dir}/manifest.txt"
+git_repo diff --binary > "${run_dir}/source.diff"
+git_repo status --short > "${run_dir}/git-status.txt"
+sha256sum "${run_dir}/iimc-run" > "${run_dir}/binary.sha256"
+
+wall_minutes=$(((timeout_seconds + 10 + 59) / 60 + 1))
+{
+  echo "kind=${run_label}"
+  echo "git_commit=$(git_repo rev-parse HEAD)"
+  echo "queue=${queue}"
+  echo "timeout_seconds=${timeout_seconds}"
+  echo "outer_timeout_seconds=${timeout_seconds}"
+  echo "max_parallel=${max_parallel}"
+  echo "memory_mb=${memory_mb}"
+  echo "seed=${seed}"
+  echo "case_count=${case_count}"
+  echo "array_chunk=${array_chunk}"
+  echo "fair_stats=${fair_stats}"
+  printf 'extra_iimc_args='
+  printf '%q ' "${extra_iimc_args[@]}"
+  printf '\n'
+  echo "submitted_from=$(hostname -f)"
+  echo "submitted_at_utc=${timestamp}"
+} > "${run_dir}/metadata.txt"
+
+for (( start=1; start<=case_count; start+=array_chunk )); do
+  end=$((start + array_chunk - 1))
+  if (( end > case_count )); then
+    end=${case_count}
+  fi
+
+  job_name="fair_${run_label}_${timestamp}[${start}-${end}]%${max_parallel}"
+  submit_output=$(bsub \
+    -q "${queue}" \
+    -J "${job_name}" \
+    -n 1 \
+    -R "span[hosts=1] rusage[mem=${memory_mb}]" \
+    -M "${memory_mb}" \
+    -W "${wall_minutes}" \
+    -oo "${run_dir}/lsf/%J.%I.out" \
+    -eo "${run_dir}/lsf/%J.%I.err" \
+    env FAIR_STATS="${fair_stats}" \
+    "${script_dir}/run_case.sh" \
+    "${run_dir}/manifest.txt" \
+    "${run_dir}" \
+    "${run_dir}/iimc-run" \
+    "${repo_dir}/lib" \
+    "${timeout_seconds}" \
+    "${seed}" \
+    "${extra_iimc_args[@]}")
+
+  printf '%s\n' "${submit_output}" | tee -a "${run_dir}/submission.txt"
+done
+echo "run_dir=${run_dir}"

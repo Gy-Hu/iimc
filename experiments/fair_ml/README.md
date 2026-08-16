@@ -52,3 +52,30 @@ bkill <job-id>
 
 Do not rebuild or overwrite the run-local binary after submission. The source
 tree may evolve while an earlier experiment remains in flight.
+
+## Scheduling observations
+
+An instrumented build can write one attempt-level TSV with
+`--fair_stats <path>`. Aggregate one or more files with:
+
+```bash
+python3 experiments/fair_ml/analyze_attempts.py <stats-file-or-directory> ...
+```
+
+The report groups completion rates by task kind, time slice, round, skeleton
+size, literal polarity, Hamming distance, and whether incremental IC3 state was
+already available. These correlations guide the next scheduling heuristic;
+they are not treated as causal effects.
+
+For an instrumented pilot or a later scheduling variant, select a manifest and
+pass any additional IImc options after the submitter name:
+
+```bash
+RUN_LABEL=stats-pilot MANIFEST=/path/to/pilot.manifest TIMEOUT_SECONDS=60 \
+  experiments/fair_ml/submit_variant.sh
+```
+
+`FAIR_STATS=1` is the default for variants; set it to `0` for timing-only full
+evaluations. As with the baseline, the binary, manifest, source diff, metadata,
+and checksums are frozen under the run directory before submission. Additional
+IImc options, when needed, may be placed after `submit_variant.sh`.

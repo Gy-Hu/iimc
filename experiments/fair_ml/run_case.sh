@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ "$#" -ne 6 ]]; then
-  echo "usage: $0 MANIFEST RUN_DIR IIMC_BIN LIB_DIR TIMEOUT_SECONDS SEED" >&2
+if [[ "$#" -lt 6 ]]; then
+  echo "usage: $0 MANIFEST RUN_DIR IIMC_BIN LIB_DIR TIMEOUT_SECONDS SEED [IIMC_ARG ...]" >&2
   exit 2
 fi
 
@@ -12,6 +12,8 @@ iimc_bin=$3
 lib_dir=$4
 timeout_seconds=$5
 seed=$6
+shift 6
+extra_iimc_args=("$@")
 index=${LSB_JOBINDEX:-}
 
 if [[ -z "${index}" ]]; then
@@ -35,11 +37,18 @@ tmp_result="${result_file}.tmp.$$"
 mkdir -p "${run_dir}/stdout" "${run_dir}/stderr" "${run_dir}/results"
 export LD_LIBRARY_PATH="${lib_dir}:${LD_LIBRARY_PATH:-}"
 
+stats_args=()
+if [[ "${FAIR_STATS:-0}" == "1" ]]; then
+  mkdir -p "${run_dir}/stats"
+  stats_args=(--fair_stats "${run_dir}/stats/${case_id}.tsv")
+fi
+
 start=$(date +%s.%N)
 set +e
 timeout --signal=TERM --kill-after=10s "${timeout_seconds}s" \
   "${iimc_bin}" -v 0 -r "${seed}" -t fair \
   --fair_timeout "${timeout_seconds}" --thread_limit 1 \
+  "${stats_args[@]}" "${extra_iimc_args[@]}" \
   "${benchmark}" >"${stdout_file}" 2>"${stderr_file}"
 exit_code=$?
 set -e
