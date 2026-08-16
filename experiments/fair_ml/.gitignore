@@ -1,0 +1,4 @@
+workloads/
+runs/
+*.pyc
+__pycache__/
