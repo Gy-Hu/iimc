@@ -30,6 +30,8 @@ the full 223-case comparison is decisive.
 | random | `f4c6853` | 10 | 14 | 1801.077102 | reference |
 | distance | `026e0a7` | 10 | 14 | 1775.189700 | -25.887402 (-1.44%) |
 | online | `65e1f36` | 11 | 13 | 1703.648499 | -97.428603 (-5.41%) |
+| probe-online | `a2ee947` | 11 | 13 | 1713.611742 | -87.465360 (-4.86%) |
+| probe-budget | `3ffea5e` | 10 | 14 | 1772.628928 | -28.448174 (-1.58%) |
 
 The distance heuristic runs global reachability first, sorts cycle checks by
 Hamming distance and target positive-literal count, and chooses the global
@@ -46,10 +48,36 @@ has no external ML runtime.
 
 ## Full online evaluation
 
-Run: `online-full_65e1f36_20260816T160758Z` (in progress)
+Run: `online-full_65e1f36_20260816T160758Z`
 
 The run-local binary and manifest are frozen. Job 459336 covers manifest
 indices 121--223. Job 459338 covers indices 1--120 after the original first
 array was cancelled before producing results while correcting its concurrency
 limit. Both jobs write to the same run directory and use the same binary,
 timeout, seed, and `--fair_schedule online` configuration.
+
+| Cases | Timeout | Solved | Unsolved | PAR-2 | Solved delta | PAR-2 delta |
+|---:|---:|---:|---:|---:|---:|---:|
+| 223 | 1000 s | 80 | 143 | 291157.016816 | -2 | +1406.087716 (+0.49%) |
+
+The zero-initialized online model did not generalize from the development pilot:
+it solved no baseline-unsolved cases and lost `cuads13.aig` and
+`cutarb32ro.aig`. On the 80 cases solved by both runs it saved 1523.141487
+seconds, but the two solved-to-timeout regressions outweighed that gain under
+PAR-2. This version is therefore rejected as a final candidate.
+
+The `probe-online` follow-up preserves the original random order and global
+target for each skeleton's first round, then learns. It matched online's 11
+pilot solves but had slightly worse pilot PAR-2. A targeted 1000-second check
+did not recover `cutarb32ro` and did not solve seven sampled baseline-unsolved
+cases. `probe-budget`, which gives the top-ranked post-probe task a 4x slice,
+regressed to 10 pilot solves and is also not a final candidate.
+
+## Distance complement search
+
+Run: `distance-unsolved_1f129c7_20260816T165226Z` (in progress)
+
+This run contains only the 141 baseline-unsolved cases. Its purpose is to
+measure whether the static distance schedule has a complementary solved set
+before spending another full-suite evaluation. Any solved result in this run
+is a genuine candidate gain over the baseline.
