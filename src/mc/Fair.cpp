@@ -364,7 +364,8 @@ namespace {
   void learnAttempt(State & st, const vector<double> & features,
                     bool resolved, bool proof) {
     if ((st.opts.schedule != "online" &&
-         st.opts.schedule != "probe-online") || features.empty())
+         st.opts.schedule != "probe-online" &&
+         st.opts.schedule != "probe-budget") || features.empty())
       return;
     const double rate = 0.15 / sqrt(1.0 + st.onlineExamples / 32.0);
     updateOnlineWeights(st.resolveWeights, features, resolved ? 1.0 : 0.0,
@@ -396,8 +397,10 @@ namespace {
                              const vector< vector<IC3::CubeSet> > & incr) {
     vector<unsigned> order;
     const bool online = st.opts.schedule == "online" ||
-                        st.opts.schedule == "probe-online";
-    const bool probeRound = st.opts.schedule == "probe-online" && round == 0;
+                        st.opts.schedule == "probe-online" ||
+                        st.opts.schedule == "probe-budget";
+    const bool probeRound = (st.opts.schedule == "probe-online" ||
+                             st.opts.schedule == "probe-budget") && round == 0;
     if (st.opts.schedule == "distance" ||
         (online && !probeRound && st.onlineExamples < 8)) {
       order.push_back(0);
@@ -454,10 +457,12 @@ namespace {
 
   unsigned globalTarget(State & st, const vector< vector<ID> > & skel,
                         unsigned randomTarget, unsigned round) {
-    if (st.opts.schedule == "probe-online" && round == 0)
+    if ((st.opts.schedule == "probe-online" ||
+         st.opts.schedule == "probe-budget") && round == 0)
       return randomTarget;
     if (st.opts.schedule != "distance" && st.opts.schedule != "online" &&
-        st.opts.schedule != "probe-online")
+        st.opts.schedule != "probe-online" &&
+        st.opts.schedule != "probe-budget")
       return randomTarget;
     return leastPositiveTarget(st, skel);
   }
@@ -1269,12 +1274,15 @@ namespace {
         vector< vector<IC3::CubeSet> > incr(sched.size(), vector<IC3::CubeSet>());
         vector<unsigned> order;
         const bool onlineSchedule = st.opts.schedule == "online" ||
-                                    st.opts.schedule == "probe-online";
+                                    st.opts.schedule == "probe-online" ||
+                                    st.opts.schedule == "probe-budget";
         if (!onlineSchedule)
           order = taskOrder(st, skel, gfirst, offset, 0,
                             st.opts.ic3_opts.timeout, incr);
         unsigned round = 0;
         while (true) {
+          const int roundTimeout = st.opts.ic3_opts.timeout;
+          bool boosted = false;
           if (st.m.options().count("fair_xincr"))
             for (unsigned x = 0; x < incr.size(); ++x)
               incr[x].clear();
@@ -1292,6 +1300,13 @@ namespace {
           for (unsigned j = 0; j < order.size(); ++j) {
             i = order[j];
             if (sched[i]) continue;
+            if (st.opts.schedule == "probe-budget" && todo > 1) {
+              st.opts.ic3_opts.timeout = roundTimeout;
+              if (round > 0 && !boosted && roundTimeout > 0) {
+                st.opts.ic3_opts.timeout = 4 * roundTimeout;
+                boosted = true;
+              }
+            }
             //Check timeout
             if (st.opts.timeout > 0) {
               int64_t sofar = Util::get_thread_cpu_time() - stime;
@@ -1322,6 +1337,12 @@ namespace {
                       resume.clear();
                 }
                 throw Timeout();
+              }
+              if (st.opts.schedule == "probe-budget" &&
+                  st.opts.ic3_opts.timeout > 0) {
+                int remTime = st.opts.timeout - sofar / 1000000;
+                st.opts.ic3_opts.timeout =
+                  min(st.opts.ic3_opts.timeout, remTime);
               }
             }
             int64_t attemptStart = st.stats ? Util::get_thread_cpu_time() : 0;
@@ -1434,6 +1455,8 @@ namespace {
             }
             return false;
           }
+          if (st.opts.schedule == "probe-budget" && todo > 1)
+            st.opts.ic3_opts.timeout = roundTimeout;
           st.opts.ic3_opts.timeout *= 2;
           ++round;
           if (st.opts.timeout > 0) {
