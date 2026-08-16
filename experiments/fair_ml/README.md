@@ -29,7 +29,10 @@ experiments/fair_ml/submit_baseline.sh
 
 The submitter snapshots the current `iimc` binary and Git diff into a timestamped
 directory under `experiments/fair_ml/runs/`, then submits one LSF array element
-per benchmark to the `bmcpu` queue. It prints the run directory and LSF job ID.
+per benchmark to the `bmcpu` queue. Arrays are split into groups of 120 to stay
+below the cluster's 150-element array limit. Set `ARRAY_CHUNK` to a value from
+1 to 150 to override this. The script prints the run directory and every LSF
+job ID.
 
 After the array has finished:
 

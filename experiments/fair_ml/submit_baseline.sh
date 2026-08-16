@@ -9,6 +9,7 @@ timeout_seconds=${TIMEOUT_SECONDS:-1000}
 max_parallel=${MAX_PARALLEL:-40}
 memory_mb=${MEMORY_MB:-16384}
 seed=${SEED:-1}
+array_chunk=${ARRAY_CHUNK:-120}
 
 git_repo() {
   (cd "${repo_dir}" && git "$@")
@@ -26,6 +27,10 @@ fi
 case_count=$(wc -l < "${manifest}" | tr -d ' ')
 if [[ "${case_count}" -eq 0 ]]; then
   echo "empty manifest: ${manifest}" >&2
+  exit 2
+fi
+if [[ "${array_chunk}" -le 0 || "${array_chunk}" -gt 150 ]]; then
+  echo "ARRAY_CHUNK must be between 1 and the cluster array limit (150)" >&2
   exit 2
 fi
 
@@ -53,27 +58,35 @@ max_parallel=${max_parallel}
 memory_mb=${memory_mb}
 seed=${seed}
 case_count=${case_count}
+array_chunk=${array_chunk}
 submitted_from=$(hostname -f)
 submitted_at_utc=${timestamp}
 EOF
 
-job_name="fair_base_${timestamp}[1-${case_count}]%${max_parallel}"
-submit_output=$(bsub \
-  -q "${queue}" \
-  -J "${job_name}" \
-  -n 1 \
-  -R "span[hosts=1] rusage[mem=${memory_mb}]" \
-  -M "${memory_mb}" \
-  -W "${wall_minutes}" \
-  -oo "${run_dir}/lsf/%J.%I.out" \
-  -eo "${run_dir}/lsf/%J.%I.err" \
-  "${script_dir}/run_case.sh" \
-  "${run_dir}/manifest.txt" \
-  "${run_dir}" \
-  "${run_dir}/iimc-baseline" \
-  "${repo_dir}/lib" \
-  "${timeout_seconds}" \
-  "${seed}")
+for (( start=1; start<=case_count; start+=array_chunk )); do
+  end=$((start + array_chunk - 1))
+  if (( end > case_count )); then
+    end=${case_count}
+  fi
 
-printf '%s\n' "${submit_output}" | tee "${run_dir}/submission.txt"
+  job_name="fair_base_${timestamp}[${start}-${end}]%${max_parallel}"
+  submit_output=$(bsub \
+    -q "${queue}" \
+    -J "${job_name}" \
+    -n 1 \
+    -R "span[hosts=1] rusage[mem=${memory_mb}]" \
+    -M "${memory_mb}" \
+    -W "${wall_minutes}" \
+    -oo "${run_dir}/lsf/%J.%I.out" \
+    -eo "${run_dir}/lsf/%J.%I.err" \
+    "${script_dir}/run_case.sh" \
+    "${run_dir}/manifest.txt" \
+    "${run_dir}" \
+    "${run_dir}/iimc-baseline" \
+    "${repo_dir}/lib" \
+    "${timeout_seconds}" \
+    "${seed}")
+
+  printf '%s\n' "${submit_output}" | tee -a "${run_dir}/submission.txt"
+done
 echo "run_dir=${run_dir}"
