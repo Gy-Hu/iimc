@@ -363,7 +363,8 @@ namespace {
 
   void learnAttempt(State & st, const vector<double> & features,
                     bool resolved, bool proof) {
-    if (st.opts.schedule != "online" || features.empty())
+    if ((st.opts.schedule != "online" &&
+         st.opts.schedule != "probe-online") || features.empty())
       return;
     const double rate = 0.15 / sqrt(1.0 + st.onlineExamples / 32.0);
     updateOnlineWeights(st.resolveWeights, features, resolved ? 1.0 : 0.0,
@@ -394,8 +395,11 @@ namespace {
                              int timeout,
                              const vector< vector<IC3::CubeSet> > & incr) {
     vector<unsigned> order;
+    const bool online = st.opts.schedule == "online" ||
+                        st.opts.schedule == "probe-online";
+    const bool probeRound = st.opts.schedule == "probe-online" && round == 0;
     if (st.opts.schedule == "distance" ||
-        (st.opts.schedule == "online" && st.onlineExamples < 8)) {
+        (online && !probeRound && st.onlineExamples < 8)) {
       order.push_back(0);
       vector< pair< pair<unsigned, unsigned>, unsigned> > cycleTasks;
       for (unsigned task = 1; task <= skel.size(); ++task) {
@@ -411,7 +415,7 @@ namespace {
       return order;
     }
 
-    if (st.opts.schedule == "online") {
+    if (online && !probeRound) {
       const unsigned globalIndex = leastPositiveTarget(st, skel);
       vector<RankedTask> ranked;
       for (unsigned task = 0; task <= skel.size(); ++task) {
@@ -449,8 +453,11 @@ namespace {
   }
 
   unsigned globalTarget(State & st, const vector< vector<ID> > & skel,
-                        unsigned randomTarget) {
-    if (st.opts.schedule != "distance" && st.opts.schedule != "online")
+                        unsigned randomTarget, unsigned round) {
+    if (st.opts.schedule == "probe-online" && round == 0)
+      return randomTarget;
+    if (st.opts.schedule != "distance" && st.opts.schedule != "online" &&
+        st.opts.schedule != "probe-online")
       return randomTarget;
     return leastPositiveTarget(st, skel);
   }
@@ -1261,7 +1268,9 @@ namespace {
         unsigned skelIndex = 0; 
         vector< vector<IC3::CubeSet> > incr(sched.size(), vector<IC3::CubeSet>());
         vector<unsigned> order;
-        if (st.opts.schedule != "online")
+        const bool onlineSchedule = st.opts.schedule == "online" ||
+                                    st.opts.schedule == "probe-online";
+        if (!onlineSchedule)
           order = taskOrder(st, skel, gfirst, offset, 0,
                             st.opts.ic3_opts.timeout, incr);
         unsigned round = 0;
@@ -1269,7 +1278,7 @@ namespace {
           if (st.m.options().count("fair_xincr"))
             for (unsigned x = 0; x < incr.size(); ++x)
               incr[x].clear();
-          if (st.opts.schedule == "online")
+          if (onlineSchedule)
             order = taskOrder(st, skel, gfirst, offset, round,
                               st.opts.ic3_opts.timeout, incr);
           if (st.m.verbosity() > Options::Terse) {
@@ -1331,8 +1340,8 @@ namespace {
                 SAT::Clauses proof;
                 vector<Transition> trace;
                 unsigned randomTarget = Random::rand() % skel.size();
-                skelIndex = globalTarget(st, skel, randomTarget);
-                if (st.opts.schedule == "online")
+                skelIndex = globalTarget(st, skel, randomTarget, round);
+                if (onlineSchedule)
                   attemptFeatures = onlineFeatures(
                     st, i, skelIndex, skel, round, st.opts.ic3_opts.timeout,
                     incrBefore);
@@ -1359,7 +1368,7 @@ namespace {
               else {
                 vector<SAT::Clauses> proofs;
                 vector<Transition> trace;
-                if (st.opts.schedule == "online")
+                if (onlineSchedule)
                   attemptFeatures = onlineFeatures(
                     st, i, 0, skel, round, st.opts.ic3_opts.timeout,
                     incrBefore);
