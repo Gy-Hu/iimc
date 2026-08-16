@@ -374,7 +374,9 @@ namespace {
       }
       return;
     }
-    if (st.opts.schedule == "learned-slice") {
+    if (st.opts.schedule == "learned-slice" ||
+        st.opts.schedule == "learned-global" ||
+        st.opts.schedule == "learned-distance") {
       // Learn whether a task completes within the one-second probe.  Boosted
       // attempts are deliberately excluded so their larger budget does not
       // leak into the unit-slice label.
@@ -425,6 +427,7 @@ namespace {
     const bool probeRound = (st.opts.schedule == "probe-online" ||
                              st.opts.schedule == "probe-budget") && round == 0;
     if (st.opts.schedule == "distance" ||
+        st.opts.schedule == "learned-distance" ||
         (online && !probeRound && st.onlineExamples < 8)) {
       order.push_back(0);
       vector< pair< pair<unsigned, unsigned>, unsigned> > cycleTasks;
@@ -483,7 +486,9 @@ namespace {
     if ((st.opts.schedule == "probe-online" ||
          st.opts.schedule == "probe-budget") && round == 0)
       return randomTarget;
-    if (st.opts.schedule != "distance" && st.opts.schedule != "online" &&
+    if (st.opts.schedule != "distance" &&
+        st.opts.schedule != "learned-distance" &&
+        st.opts.schedule != "online" &&
         st.opts.schedule != "probe-online" &&
         st.opts.schedule != "probe-budget")
       return randomTarget;
@@ -1327,7 +1332,9 @@ namespace {
           for (unsigned j = 0; j < order.size(); ++j) {
             i = order[j];
             if (sched[i]) continue;
-            if (st.opts.schedule == "learned-slice" && todo > 1)
+            if ((st.opts.schedule == "learned-slice" ||
+                 st.opts.schedule == "learned-global" ||
+                 st.opts.schedule == "learned-distance") && todo > 1)
               st.opts.ic3_opts.timeout = roundTimeout;
             if (st.opts.schedule == "probe-budget" && todo > 1) {
               st.opts.ic3_opts.timeout = roundTimeout;
@@ -1391,11 +1398,15 @@ namespace {
                 vector<Transition> trace;
                 unsigned randomTarget = Random::rand() % skel.size();
                 skelIndex = globalTarget(st, skel, randomTarget, round);
-                if (onlineSchedule || st.opts.schedule == "learned-slice")
+                if (onlineSchedule || st.opts.schedule == "learned-slice" ||
+                    st.opts.schedule == "learned-global" ||
+                    st.opts.schedule == "learned-distance")
                   attemptFeatures = onlineFeatures(
                     st, i, skelIndex, skel, round, st.opts.ic3_opts.timeout,
                     incrBefore);
-                if (st.opts.schedule == "learned-slice" &&
+                if ((st.opts.schedule == "learned-slice" ||
+                     st.opts.schedule == "learned-global" ||
+                     st.opts.schedule == "learned-distance") &&
                     round == 0 && st.onlineExamples >= 8 &&
                     logistic(st.resolveWeights, attemptFeatures) < 0.65)
                   st.opts.ic3_opts.timeout = 2;
@@ -1423,7 +1434,9 @@ namespace {
               else {
                 vector<SAT::Clauses> proofs;
                 vector<Transition> trace;
-                if (onlineSchedule || st.opts.schedule == "learned-slice")
+                if (onlineSchedule || st.opts.schedule == "learned-slice" ||
+                    st.opts.schedule == "learned-global" ||
+                    st.opts.schedule == "learned-distance")
                   attemptFeatures = onlineFeatures(
                     st, i, 0, skel, round, st.opts.ic3_opts.timeout,
                     incrBefore);
@@ -1497,7 +1510,9 @@ namespace {
           }
           if (st.opts.schedule == "probe-budget" && todo > 1)
             st.opts.ic3_opts.timeout = roundTimeout;
-          if (st.opts.schedule == "learned-slice" && todo > 1)
+          if ((st.opts.schedule == "learned-slice" ||
+               st.opts.schedule == "learned-global" ||
+               st.opts.schedule == "learned-distance") && todo > 1)
             st.opts.ic3_opts.timeout = roundTimeout;
           st.opts.ic3_opts.timeout *= 2;
           ++round;
