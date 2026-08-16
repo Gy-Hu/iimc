@@ -54,6 +54,16 @@ python3 experiments/fair_ml/compare_runs.py \
 The comparison reports solved/PAR-2 deltas, newly solved and lost cases, and
 the aggregate runtime delta on cases solved by both runs.
 
+If a candidate was evaluated as disjoint solved/unsolved subsets, compare the
+union without renumbering assumptions using:
+
+```bash
+python3 experiments/fair_ml/compare_parts.py \
+  experiments/fair_ml/runs/<baseline> \
+  experiments/fair_ml/runs/<candidate-part-1> \
+  experiments/fair_ml/runs/<candidate-part-2>
+```
+
 Useful LSF commands:
 
 ```bash
@@ -92,3 +102,27 @@ RUN_LABEL=stats-pilot MANIFEST=/path/to/pilot.manifest TIMEOUT_SECONDS=60 \
 evaluations. As with the baseline, the binary, manifest, source diff, metadata,
 and checksums are frozen under the run directory before submission. Additional
 IImc options, when needed, may be placed after `submit_variant.sh`.
+
+## Bounded portfolios
+
+`run_portfolio_case.sh` executes two fresh, sequential single-CPU phases under
+one exact wall-clock budget. The submitter snapshots the runner and both
+binaries, so source-tree changes cannot affect a live run. For example, this
+allocates 20 seconds to fair-cycle BMC and the remainder to FAIR's distance
+schedule:
+
+```bash
+RUNNER="$PWD/experiments/fair_ml/run_portfolio_case.sh" \
+PORTFOLIO_FIRST_SECONDS=20 \
+PORTFOLIO_FIRST_SCHEDULE=fcbmc \
+PORTFOLIO_SECOND_SCHEDULE=distance \
+IIMC_BIN=/path/to/first/iimc \
+SECOND_IIMC_BIN=/path/to/second/iimc \
+FAIR_STATS=0 TIMEOUT_SECONDS=1000 \
+experiments/fair_ml/submit_variant.sh
+```
+
+Supported phase names are `baseline` (for the pre-option baseline binary),
+`fcbmc`, `random`, `distance`, `learned-global`, `learned-safe`, and
+`learned-distance`. The second phase receives only the measured remaining
+wall time, not a fresh full timeout.
