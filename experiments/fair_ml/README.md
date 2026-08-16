@@ -43,6 +43,17 @@ python3 experiments/fair_ml/summarize.py \
   experiments/fair_ml/runs/<run-directory>
 ```
 
+Compare two complete runs with identical manifests and timeouts using:
+
+```bash
+python3 experiments/fair_ml/compare_runs.py \
+  experiments/fair_ml/runs/<baseline> \
+  experiments/fair_ml/runs/<candidate>
+```
+
+The comparison reports solved/PAR-2 deltas, newly solved and lost cases, and
+the aggregate runtime delta on cases solved by both runs.
+
 Useful LSF commands:
 
 ```bash
