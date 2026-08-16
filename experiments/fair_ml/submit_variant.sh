@@ -18,6 +18,8 @@ runner=${RUNNER:-"${script_dir}/run_case.sh"}
 portfolio_first_seconds=${PORTFOLIO_FIRST_SECONDS:-}
 portfolio_first_schedule=${PORTFOLIO_FIRST_SCHEDULE:-}
 portfolio_second_schedule=${PORTFOLIO_SECOND_SCHEDULE:-}
+iimc_source=${IIMC_BIN:-"${repo_dir}/iimc"}
+second_iimc_source=${SECOND_IIMC_BIN:-}
 
 git_repo() {
   (cd "${repo_dir}" && git "$@")
@@ -31,8 +33,12 @@ if [[ ! -f "${manifest}" ]]; then
   echo "manifest not found: ${manifest}" >&2
   exit 2
 fi
-if [[ ! -x "${repo_dir}/iimc" ]]; then
-  echo "IImc binary not found or not executable: ${repo_dir}/iimc" >&2
+if [[ ! -x "${iimc_source}" ]]; then
+  echo "IImc binary not found or not executable: ${iimc_source}" >&2
+  exit 2
+fi
+if [[ -n "${second_iimc_source}" && ! -x "${second_iimc_source}" ]]; then
+  echo "second IImc binary not found or not executable: ${second_iimc_source}" >&2
   exit 2
 fi
 if [[ ! -x "${runner}" ]]; then
@@ -86,8 +92,15 @@ if [[ "${fair_stats}" == "1" ]]; then
   mkdir -p "${run_dir}/stats"
 fi
 
-cp "${repo_dir}/iimc" "${run_dir}/iimc-run"
+cp "${iimc_source}" "${run_dir}/iimc-run"
 chmod +x "${run_dir}/iimc-run"
+second_iimc_run=
+if [[ -n "${second_iimc_source}" ]]; then
+  second_iimc_run="${run_dir}/iimc-second"
+  cp "${second_iimc_source}" "${second_iimc_run}"
+  chmod +x "${second_iimc_run}"
+  sha256sum "${second_iimc_run}" > "${run_dir}/second-binary.sha256"
+fi
 cp "${runner}" "${run_dir}/runner.sh"
 chmod +x "${run_dir}/runner.sh"
 cp "${manifest}" "${run_dir}/manifest.txt"
@@ -113,6 +126,8 @@ wall_minutes=$(((timeout_seconds + 10 + 59) / 60 + 1))
   echo "portfolio_first_seconds=${portfolio_first_seconds}"
   echo "portfolio_first_schedule=${portfolio_first_schedule}"
   echo "portfolio_second_schedule=${portfolio_second_schedule}"
+  echo "iimc_source=${iimc_source}"
+  echo "second_iimc_source=${second_iimc_source}"
   printf 'extra_iimc_args='
   if (( $# > 0 )); then
     printf '%q ' "$@"
@@ -144,6 +159,7 @@ for (( start=1; start<=case_count; start+=array_chunk )); do
     PORTFOLIO_FIRST_SECONDS="${portfolio_first_seconds}" \
     PORTFOLIO_FIRST_SCHEDULE="${portfolio_first_schedule}" \
     PORTFOLIO_SECOND_SCHEDULE="${portfolio_second_schedule}" \
+    PORTFOLIO_SECOND_BIN="${second_iimc_run}" \
     "${run_dir}/runner.sh" \
     "${run_dir}/manifest.txt" \
     "${run_dir}" \

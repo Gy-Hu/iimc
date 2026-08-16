@@ -17,6 +17,7 @@ index=${LSB_JOBINDEX:-}
 first_seconds=${PORTFOLIO_FIRST_SECONDS:-700}
 first_schedule=${PORTFOLIO_FIRST_SCHEDULE:-distance}
 second_schedule=${PORTFOLIO_SECOND_SCHEDULE:-learned-global}
+second_iimc_bin=${PORTFOLIO_SECOND_BIN:-${iimc_bin}}
 
 if [[ -z "${index}" ]]; then
   echo "LSB_JOBINDEX is not set; run this script through an LSF job array" >&2
@@ -26,9 +27,13 @@ if (( first_seconds <= 0 || first_seconds >= timeout_seconds )); then
   echo "PORTFOLIO_FIRST_SECONDS must be between 1 and TIMEOUT_SECONDS-1" >&2
   exit 2
 fi
-if [[ ! "${first_schedule}" =~ ^(random|distance|learned-global|learned-safe|learned-distance)$ ||
-      ! "${second_schedule}" =~ ^(random|distance|learned-global|learned-safe|learned-distance)$ ]]; then
+if [[ ! "${first_schedule}" =~ ^(baseline|random|distance|learned-global|learned-safe|learned-distance)$ ||
+      ! "${second_schedule}" =~ ^(baseline|random|distance|learned-global|learned-safe|learned-distance)$ ]]; then
   echo "unsupported portfolio schedule" >&2
+  exit 2
+fi
+if [[ ! -x "${second_iimc_bin}" ]]; then
+  echo "second IImc binary not found or not executable: ${second_iimc_bin}" >&2
   exit 2
 fi
 
@@ -61,17 +66,27 @@ run_phase() {
   local schedule=$3
   local output=$4
   local error=$5
-  shift 5
-  if [[ "${FAIR_STATS:-0}" == "1" ]]; then
+  local solver=$6
+  shift 6
+  if [[ "${schedule}" == "baseline" ]]; then
+    if [[ "${FAIR_STATS:-0}" == "1" ]]; then
+      echo "FAIR_STATS is unavailable for the baseline binary" >&2
+      return 2
+    fi
     timeout --signal=TERM --kill-after=10s "${wall_budget}s" \
-      "${iimc_bin}" -v 0 -r "${seed}" -t fair \
+      "${solver}" -v 0 -r "${seed}" -t fair \
+      --fair_timeout "${fair_budget}" --thread_limit 1 "$@" \
+      "${benchmark}" >"${output}" 2>"${error}"
+  elif [[ "${FAIR_STATS:-0}" == "1" ]]; then
+    timeout --signal=TERM --kill-after=10s "${wall_budget}s" \
+      "${solver}" -v 0 -r "${seed}" -t fair \
       --fair_timeout "${fair_budget}" --thread_limit 1 \
       --fair_stats "${run_dir}/stats/${case_id}.${schedule}.tsv" \
       "$@" --fair_schedule "${schedule}" \
       "${benchmark}" >"${output}" 2>"${error}"
   else
     timeout --signal=TERM --kill-after=10s "${wall_budget}s" \
-      "${iimc_bin}" -v 0 -r "${seed}" -t fair \
+      "${solver}" -v 0 -r "${seed}" -t fair \
       --fair_timeout "${fair_budget}" --thread_limit 1 \
       "$@" --fair_schedule "${schedule}" \
       "${benchmark}" >"${output}" 2>"${error}"
@@ -81,7 +96,7 @@ run_phase() {
 start=$(date +%s.%N)
 set +e
 run_phase "${first_seconds}" "${first_seconds}" "${first_schedule}" \
-  "${phase1_out}" "${phase1_err}" "$@"
+  "${phase1_out}" "${phase1_err}" "${iimc_bin}" "$@"
 exit_code=$?
 phase1_result=$(awk '/^[012]$/ { value=$0 } END { print value }' "${phase1_out}")
 
@@ -93,7 +108,7 @@ if [[ "${phase1_result}" != "0" && "${phase1_result}" != "1" ]]; then
   remaining_int=$(awk -v value="${remaining}" \
     'BEGIN { integer = int(value); if (integer < 1) integer = 1; print integer }')
   run_phase "${remaining}" "${remaining_int}" "${second_schedule}" \
-    "${phase2_out}" "${phase2_err}" "$@"
+    "${phase2_out}" "${phase2_err}" "${second_iimc_bin}" "$@"
   exit_code=$?
 fi
 set -e
