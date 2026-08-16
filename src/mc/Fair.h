@@ -77,6 +77,7 @@ namespace Fair {
       timeout = opts["fair_timeout"].as<int>();
       doPhase = opts.count("fair_phase") > 0;
       statsFile = opts["fair_stats"].as<std::string>();
+      schedule = opts["fair_schedule"].as<std::string>();
     }
     IC3::IC3Options ic3_opts;
     int k;
@@ -89,6 +90,7 @@ namespace Fair {
     int timeout;
     bool doPhase;
     std::string statsFile;
+    std::string schedule;
   };
 
   MC::ReturnValue check(Model & m, FairOptions & opts, Lasso * lasso = NULL,

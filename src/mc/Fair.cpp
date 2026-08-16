@@ -42,6 +42,7 @@ POSSIBILITY OF SUCH DAMAGE.
 #include "Util.h"
 #include "Random.h"
 
+#include <algorithm>
 #include <sstream>
 #include <stdlib.h>
 #include <fstream>
@@ -284,6 +285,56 @@ namespace {
       if (lhs[i] != rhs[i])
         ++distance;
     return distance;
+  }
+
+  vector<unsigned> taskOrder(State & st, const vector< vector<ID> > & skel,
+                             bool gfirst, unsigned offset) {
+    vector<unsigned> order;
+    if (st.opts.schedule == "distance") {
+      order.push_back(0);
+      vector< pair< pair<unsigned, unsigned>, unsigned> > cycleTasks;
+      for (unsigned task = 1; task <= skel.size(); ++task) {
+        const vector<ID> & source = skel[task - 1];
+        const vector<ID> & target = skel[task % skel.size()];
+        cycleTasks.push_back(make_pair(
+          make_pair(hammingDistance(source, target),
+                    positiveLiterals(st, target)), task));
+      }
+      sort(cycleTasks.begin(), cycleTasks.end());
+      for (unsigned i = 0; i < cycleTasks.size(); ++i)
+        order.push_back(cycleTasks[i].second);
+      return order;
+    }
+
+    unsigned task = gfirst ? 0 : 1 + offset;
+    for (unsigned position = 0; position <= skel.size(); ++position) {
+      order.push_back(task);
+      task = gfirst && task == 0
+             ? 1 + offset
+             : !gfirst && position + 1 == skel.size()
+             ? 0
+             : task == skel.size()
+             ? 1
+             : task + 1;
+    }
+    return order;
+  }
+
+  unsigned globalTarget(State & st, const vector< vector<ID> > & skel,
+                        unsigned randomTarget) {
+    if (st.opts.schedule != "distance")
+      return randomTarget;
+
+    unsigned best = 0;
+    unsigned bestPositive = positiveLiterals(st, skel[0]);
+    for (unsigned i = 1; i < skel.size(); ++i) {
+      unsigned positives = positiveLiterals(st, skel[i]);
+      if (positives < bestPositive) {
+        best = i;
+        bestPositive = positives;
+      }
+    }
+    return best;
   }
 
   void logAttempt(State & st, unsigned round, unsigned task,
@@ -1086,6 +1137,7 @@ namespace {
         else
           gfirst = Random::rand() < st.gd * INT_MAX;
         unsigned offset = Random::rand() % skel.size(), i;
+        vector<unsigned> order = taskOrder(st, skel, gfirst, offset);
         vector< vector<Transition> > traces(sched.size());
         //The index of the skeleton state for which global reachability is to
         //be checked (randomly selected)
@@ -1104,17 +1156,8 @@ namespace {
             oss << endl;
             cout << oss.str();
           }
-          unsigned j = 0;
-          for (i = gfirst ? 0 : 1+offset; 
-               j < sched.size(); 
-               ++j,
-                 i = gfirst && i == 0 
-                 ? 1+offset
-                 : !gfirst && j == sched.size()-1
-                 ? 0
-                 : i == sched.size()-1
-                 ? 1
-                 : i+1) {
+          for (unsigned j = 0; j < order.size(); ++j) {
+            i = order[j];
             if (sched[i]) continue;
             //Check timeout
             if (st.opts.timeout > 0) {
@@ -1162,7 +1205,8 @@ namespace {
               if (i == 0) {
                 SAT::Clauses proof;
                 vector<Transition> trace;
-                skelIndex = Random::rand() % skel.size();
+                unsigned randomTarget = Random::rand() % skel.size();
+                skelIndex = globalTarget(st, skel, randomTarget);
                 bool proved = globalReach(st, skel[skelIndex],
                                            proof, st.opts.printCex ? &trace : NULL,
                                            incr[i]);
