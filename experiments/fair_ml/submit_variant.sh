@@ -16,6 +16,8 @@ pending_ceiling=${PENDING_CEILING:-145}
 pending_poll_seconds=${PENDING_POLL_SECONDS:-30}
 runner=${RUNNER:-"${script_dir}/run_case.sh"}
 portfolio_first_seconds=${PORTFOLIO_FIRST_SECONDS:-}
+portfolio_first_schedule=${PORTFOLIO_FIRST_SCHEDULE:-}
+portfolio_second_schedule=${PORTFOLIO_SECOND_SCHEDULE:-}
 
 git_repo() {
   (cd "${repo_dir}" && git "$@")
@@ -109,6 +111,8 @@ wall_minutes=$(((timeout_seconds + 10 + 59) / 60 + 1))
   echo "fair_stats=${fair_stats}"
   echo "runner=$(basename "${runner}")"
   echo "portfolio_first_seconds=${portfolio_first_seconds}"
+  echo "portfolio_first_schedule=${portfolio_first_schedule}"
+  echo "portfolio_second_schedule=${portfolio_second_schedule}"
   printf 'extra_iimc_args='
   if (( $# > 0 )); then
     printf '%q ' "$@"
@@ -138,6 +142,8 @@ for (( start=1; start<=case_count; start+=array_chunk )); do
     -eo "${run_dir}/lsf/%J.%I.err" \
     env FAIR_STATS="${fair_stats}" \
     PORTFOLIO_FIRST_SECONDS="${portfolio_first_seconds}" \
+    PORTFOLIO_FIRST_SCHEDULE="${portfolio_first_schedule}" \
+    PORTFOLIO_SECOND_SCHEDULE="${portfolio_second_schedule}" \
     "${run_dir}/runner.sh" \
     "${run_dir}/manifest.txt" \
     "${run_dir}" \

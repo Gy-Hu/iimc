@@ -15,6 +15,8 @@ seed=$6
 shift 6
 index=${LSB_JOBINDEX:-}
 first_seconds=${PORTFOLIO_FIRST_SECONDS:-700}
+first_schedule=${PORTFOLIO_FIRST_SCHEDULE:-distance}
+second_schedule=${PORTFOLIO_SECOND_SCHEDULE:-learned-global}
 
 if [[ -z "${index}" ]]; then
   echo "LSB_JOBINDEX is not set; run this script through an LSF job array" >&2
@@ -22,6 +24,11 @@ if [[ -z "${index}" ]]; then
 fi
 if (( first_seconds <= 0 || first_seconds >= timeout_seconds )); then
   echo "PORTFOLIO_FIRST_SECONDS must be between 1 and TIMEOUT_SECONDS-1" >&2
+  exit 2
+fi
+if [[ ! "${first_schedule}" =~ ^(random|distance|learned-global|learned-distance)$ ||
+      ! "${second_schedule}" =~ ^(random|distance|learned-global|learned-distance)$ ]]; then
+  echo "unsupported portfolio schedule" >&2
   exit 2
 fi
 
@@ -73,7 +80,7 @@ run_phase() {
 
 start=$(date +%s.%N)
 set +e
-run_phase "${first_seconds}" "${first_seconds}" distance \
+run_phase "${first_seconds}" "${first_seconds}" "${first_schedule}" \
   "${phase1_out}" "${phase1_err}" "$@"
 exit_code=$?
 phase1_result=$(awk '/^[012]$/ { value=$0 } END { print value }' "${phase1_out}")
@@ -85,7 +92,7 @@ if [[ "${phase1_result}" != "0" && "${phase1_result}" != "1" ]]; then
     'BEGIN { value = total - (now - start); if (value < 0) value = 0; printf "%.3f", value }')
   remaining_int=$(awk -v value="${remaining}" \
     'BEGIN { integer = int(value); if (integer < 1) integer = 1; print integer }')
-  run_phase "${remaining}" "${remaining_int}" learned-global \
+  run_phase "${remaining}" "${remaining_int}" "${second_schedule}" \
     "${phase2_out}" "${phase2_err}" "$@"
   exit_code=$?
 fi
