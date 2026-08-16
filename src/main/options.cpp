@@ -637,7 +637,7 @@ namespace Options {
        "fair option: write per-attempt scheduling statistics to a TSV file")
 
       ("fair_schedule", value<string>()->default_value("random"),
-       "fair option: task schedule (random, distance, online, probe-online, probe-budget, or adaptive-slice)")
+       "fair option: task schedule (random, distance, online, probe-online, probe-budget, adaptive-slice, or learned-slice)")
 
       ("fair_weakenPfEfrt", value<int>()->default_value(0), "fair option: 0 disables joining-like behavior in proof weakening")
 

@@ -374,6 +374,18 @@ namespace {
       }
       return;
     }
+    if (st.opts.schedule == "learned-slice") {
+      // Learn whether a task completes within the one-second probe.  Boosted
+      // attempts are deliberately excluded so their larger budget does not
+      // leak into the unit-slice label.
+      if (timeout == 1 && !features.empty()) {
+        const double rate = 0.15 / sqrt(1.0 + st.onlineExamples / 32.0);
+        updateOnlineWeights(st.resolveWeights, features,
+                            resolved ? 1.0 : 0.0, rate);
+        ++st.onlineExamples;
+      }
+      return;
+    }
     if ((st.opts.schedule != "online" &&
          st.opts.schedule != "probe-online" &&
          st.opts.schedule != "probe-budget") || features.empty())
@@ -1315,6 +1327,8 @@ namespace {
           for (unsigned j = 0; j < order.size(); ++j) {
             i = order[j];
             if (sched[i]) continue;
+            if (st.opts.schedule == "learned-slice" && todo > 1)
+              st.opts.ic3_opts.timeout = roundTimeout;
             if (st.opts.schedule == "probe-budget" && todo > 1) {
               st.opts.ic3_opts.timeout = roundTimeout;
               if (round > 0 && !boosted && roundTimeout > 0) {
@@ -1377,10 +1391,14 @@ namespace {
                 vector<Transition> trace;
                 unsigned randomTarget = Random::rand() % skel.size();
                 skelIndex = globalTarget(st, skel, randomTarget, round);
-                if (onlineSchedule)
+                if (onlineSchedule || st.opts.schedule == "learned-slice")
                   attemptFeatures = onlineFeatures(
                     st, i, skelIndex, skel, round, st.opts.ic3_opts.timeout,
                     incrBefore);
+                if (st.opts.schedule == "learned-slice" &&
+                    round == 0 && st.onlineExamples >= 8 &&
+                    logistic(st.resolveWeights, attemptFeatures) < 0.65)
+                  st.opts.ic3_opts.timeout = 2;
                 bool proved = globalReach(st, skel[skelIndex],
                                            proof, st.opts.printCex ? &trace : NULL,
                                            incr[i]);
@@ -1405,10 +1423,14 @@ namespace {
               else {
                 vector<SAT::Clauses> proofs;
                 vector<Transition> trace;
-                if (onlineSchedule)
+                if (onlineSchedule || st.opts.schedule == "learned-slice")
                   attemptFeatures = onlineFeatures(
                     st, i, 0, skel, round, st.opts.ic3_opts.timeout,
                     incrBefore);
+                if (st.opts.schedule == "learned-slice" &&
+                    round == 0 && st.onlineExamples >= 8 &&
+                    logistic(st.resolveWeights, attemptFeatures) < 0.65)
+                  st.opts.ic3_opts.timeout = 2;
                 bool proved = cycleReach(st, skel[i-1], skel[i % skel.size()],
                                           proofs, st.opts.printCex ? &trace : NULL,
                                           incr[i]);
@@ -1474,6 +1496,8 @@ namespace {
             return false;
           }
           if (st.opts.schedule == "probe-budget" && todo > 1)
+            st.opts.ic3_opts.timeout = roundTimeout;
+          if (st.opts.schedule == "learned-slice" && todo > 1)
             st.opts.ic3_opts.timeout = roundTimeout;
           st.opts.ic3_opts.timeout *= 2;
           ++round;
