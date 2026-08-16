@@ -13,7 +13,6 @@ lib_dir=$4
 timeout_seconds=$5
 seed=$6
 shift 6
-extra_iimc_args=("$@")
 index=${LSB_JOBINDEX:-}
 
 if [[ -z "${index}" ]]; then
@@ -37,19 +36,24 @@ tmp_result="${result_file}.tmp.$$"
 mkdir -p "${run_dir}/stdout" "${run_dir}/stderr" "${run_dir}/results"
 export LD_LIBRARY_PATH="${lib_dir}:${LD_LIBRARY_PATH:-}"
 
-stats_args=()
 if [[ "${FAIR_STATS:-0}" == "1" ]]; then
   mkdir -p "${run_dir}/stats"
-  stats_args=(--fair_stats "${run_dir}/stats/${case_id}.tsv")
 fi
 
 start=$(date +%s.%N)
 set +e
-timeout --signal=TERM --kill-after=10s "${timeout_seconds}s" \
-  "${iimc_bin}" -v 0 -r "${seed}" -t fair \
-  --fair_timeout "${timeout_seconds}" --thread_limit 1 \
-  "${stats_args[@]}" "${extra_iimc_args[@]}" \
-  "${benchmark}" >"${stdout_file}" 2>"${stderr_file}"
+if [[ "${FAIR_STATS:-0}" == "1" ]]; then
+  timeout --signal=TERM --kill-after=10s "${timeout_seconds}s" \
+    "${iimc_bin}" -v 0 -r "${seed}" -t fair \
+    --fair_timeout "${timeout_seconds}" --thread_limit 1 \
+    --fair_stats "${run_dir}/stats/${case_id}.tsv" "$@" \
+    "${benchmark}" >"${stdout_file}" 2>"${stderr_file}"
+else
+  timeout --signal=TERM --kill-after=10s "${timeout_seconds}s" \
+    "${iimc_bin}" -v 0 -r "${seed}" -t fair \
+    --fair_timeout "${timeout_seconds}" --thread_limit 1 "$@" \
+    "${benchmark}" >"${stdout_file}" 2>"${stderr_file}"
+fi
 exit_code=$?
 set -e
 end=$(date +%s.%N)
