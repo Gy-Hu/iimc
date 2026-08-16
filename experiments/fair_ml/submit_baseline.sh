@@ -10,6 +10,10 @@ max_parallel=${MAX_PARALLEL:-40}
 memory_mb=${MEMORY_MB:-16384}
 seed=${SEED:-1}
 
+git_repo() {
+  (cd "${repo_dir}" && git "$@")
+}
+
 if [[ ! -f "${manifest}" ]]; then
   echo "manifest not found; run ${script_dir}/prepare_benchmarks.sh first" >&2
   exit 2
@@ -25,7 +29,7 @@ if [[ "${case_count}" -eq 0 ]]; then
   exit 2
 fi
 
-commit=$(git -C "${repo_dir}" rev-parse --short HEAD)
+commit=$(git_repo rev-parse --short HEAD)
 timestamp=$(date -u +%Y%m%dT%H%M%SZ)
 run_name="baseline_${commit}_${timestamp}"
 run_dir="${script_dir}/runs/${run_name}"
@@ -34,14 +38,14 @@ mkdir -p "${run_dir}/lsf" "${run_dir}/stdout" "${run_dir}/stderr" "${run_dir}/re
 cp "${repo_dir}/iimc" "${run_dir}/iimc-baseline"
 chmod +x "${run_dir}/iimc-baseline"
 cp "${manifest}" "${run_dir}/manifest.txt"
-git -C "${repo_dir}" diff --binary > "${run_dir}/source.diff"
-git -C "${repo_dir}" status --short > "${run_dir}/git-status.txt"
+git_repo diff --binary > "${run_dir}/source.diff"
+git_repo status --short > "${run_dir}/git-status.txt"
 sha256sum "${run_dir}/iimc-baseline" > "${run_dir}/binary.sha256"
 
 wall_minutes=$(((timeout_seconds + 10 + 59) / 60 + 1))
 cat > "${run_dir}/metadata.txt" <<EOF
 kind=baseline
-git_commit=$(git -C "${repo_dir}" rev-parse HEAD)
+git_commit=$(git_repo rev-parse HEAD)
 queue=${queue}
 timeout_seconds=${timeout_seconds}
 outer_timeout_seconds=${timeout_seconds}
