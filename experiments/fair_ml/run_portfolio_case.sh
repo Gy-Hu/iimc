@@ -27,8 +27,8 @@ if (( first_seconds <= 0 || first_seconds >= timeout_seconds )); then
   echo "PORTFOLIO_FIRST_SECONDS must be between 1 and TIMEOUT_SECONDS-1" >&2
   exit 2
 fi
-if [[ ! "${first_schedule}" =~ ^(baseline|random|distance|learned-global|learned-safe|learned-distance)$ ||
-      ! "${second_schedule}" =~ ^(baseline|random|distance|learned-global|learned-safe|learned-distance)$ ]]; then
+if [[ ! "${first_schedule}" =~ ^(baseline|fcbmc|random|distance|learned-global|learned-safe|learned-distance)$ ||
+      ! "${second_schedule}" =~ ^(baseline|fcbmc|random|distance|learned-global|learned-safe|learned-distance)$ ]]; then
   echo "unsupported portfolio schedule" >&2
   exit 2
 fi
@@ -76,6 +76,15 @@ run_phase() {
     timeout --signal=TERM --kill-after=10s "${wall_budget}s" \
       "${solver}" -v 0 -r "${seed}" -t fair \
       --fair_timeout "${fair_budget}" --thread_limit 1 "$@" \
+      "${benchmark}" >"${output}" 2>"${error}"
+  elif [[ "${schedule}" == "fcbmc" ]]; then
+    if [[ "${FAIR_STATS:-0}" == "1" ]]; then
+      echo "FAIR_STATS is unavailable for FCBMC" >&2
+      return 2
+    fi
+    timeout --signal=TERM --kill-after=10s "${wall_budget}s" \
+      "${solver}" -v 0 -r "${seed}" -t fcbmc \
+      --fcbmc_timeout "${fair_budget}" --thread_limit 1 "$@" \
       "${benchmark}" >"${output}" 2>"${error}"
   elif [[ "${FAIR_STATS:-0}" == "1" ]]; then
     timeout --signal=TERM --kill-after=10s "${wall_budget}s" \
