@@ -32,7 +32,9 @@ directory under `experiments/fair_ml/runs/`, then submits one LSF array element
 per benchmark to the `bmcpu` queue. Arrays are split into groups of 120 to stay
 below the cluster's 150-element array limit. Set `ARRAY_CHUNK` to a value from
 1 to 150 to override this. The script prints the run directory and every LSF
-job ID.
+job ID. Before submitting each chunk it also waits until the current number of
+pending elements plus the new chunk is at most 145; override this safety margin
+with `PENDING_CEILING` only if the cluster policy changes.
 
 After the array has finished:
 

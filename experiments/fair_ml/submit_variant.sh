@@ -12,6 +12,8 @@ memory_mb=${MEMORY_MB:-16384}
 seed=${SEED:-1}
 array_chunk=${ARRAY_CHUNK:-120}
 fair_stats=${FAIR_STATS:-1}
+pending_ceiling=${PENDING_CEILING:-145}
+pending_poll_seconds=${PENDING_POLL_SECONDS:-30}
 
 git_repo() {
   (cd "${repo_dir}" && git "$@")
@@ -33,10 +35,32 @@ if [[ "${array_chunk}" -le 0 || "${array_chunk}" -gt 150 ]]; then
   echo "ARRAY_CHUNK must be between 1 and the cluster array limit (150)" >&2
   exit 2
 fi
+if [[ "${pending_ceiling}" -le 0 ]]; then
+  echo "PENDING_CEILING must be positive" >&2
+  exit 2
+fi
 if [[ "${fair_stats}" != "0" && "${fair_stats}" != "1" ]]; then
   echo "FAIR_STATS must be 0 or 1" >&2
   exit 2
 fi
+
+pending_jobs() {
+  bjobs -a -u "${USER}" 2>/dev/null |
+    awk 'NR > 1 && $3 == "PEND" { count++ } END { print count + 0 }'
+}
+
+wait_for_pending_capacity() {
+  local new_jobs=$1
+  local pending
+  while true; do
+    pending=$(pending_jobs)
+    if (( pending + new_jobs <= pending_ceiling )); then
+      return
+    fi
+    echo "waiting for pending capacity: current=${pending}, new=${new_jobs}, ceiling=${pending_ceiling}" >&2
+    sleep "${pending_poll_seconds}"
+  done
+}
 
 case_count=$(wc -l < "${manifest}" | tr -d ' ')
 if [[ "${case_count}" -eq 0 ]]; then
@@ -73,6 +97,7 @@ wall_minutes=$(((timeout_seconds + 10 + 59) / 60 + 1))
   echo "seed=${seed}"
   echo "case_count=${case_count}"
   echo "array_chunk=${array_chunk}"
+  echo "pending_ceiling=${pending_ceiling}"
   echo "fair_stats=${fair_stats}"
   printf 'extra_iimc_args='
   if (( $# > 0 )); then
@@ -88,6 +113,8 @@ for (( start=1; start<=case_count; start+=array_chunk )); do
   if (( end > case_count )); then
     end=${case_count}
   fi
+  chunk_size=$((end - start + 1))
+  wait_for_pending_capacity "${chunk_size}"
 
   job_name="fair_${run_label}_${timestamp}[${start}-${end}]%${max_parallel}"
   submit_output=$(bsub \
