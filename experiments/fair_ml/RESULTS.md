@@ -150,12 +150,41 @@ ML-inclusive run: `fcbmc-learned-global-full_4725dec_20260816T184318Z`
 |---:|---:|---:|---:|---:|
 | 223 | 102 | 247933.455805 | +20 | -41817.473295 (-14.43%) |
 
-This is the best full result. It newly solves 21 baseline-unsolved cases, loses
-only `cutarb32ro.aig`, and saves 1921.110595 aggregate seconds on the 81 cases
-solved by both it and the baseline. Relative to the otherwise identical bounded
-portfolio with the distance fallback, the online learner adds one solve,
-`cuabq8fro.aig` in 935.458346 seconds, loses none, lowers PAR-2 by 1856.013775
-(-0.74%), and saves 791.472121 seconds across their 101 common solves. The
-front-end FCBMC probe is responsible for most of the absolute gain, while this
-controlled fallback comparison provides positive marginal evidence for the
-learned scheduler.
+This was the best result before the final fallback ablations below. It newly
+solves 21 baseline-unsolved cases, loses only `cutarb32ro.aig`, and saves
+1921.110595 aggregate seconds on the 81 cases solved by both it and the
+baseline. Relative to the otherwise identical bounded portfolio with the
+distance fallback, the online learner adds one solve, `cuabq8fro.aig` in
+935.458346 seconds, loses none, lowers PAR-2 by 1856.013775 (-0.74%), and saves
+791.472121 seconds across their 101 common solves.
+
+## Full fallback ablations
+
+Runs:
+
+* `learned-global-only-full_3add13c_20260817T013100Z`
+* `fcbmc-baseline-full_3add13c_20260817T014054Z`
+
+| Configuration | Cases | Solved | PAR-2 | Solved delta | PAR-2 delta |
+|---|---:|---:|---:|---:|---:|
+| learned-global only, 1000 s | 223 | 81 | 290228.139080 | -1 | +477.209980 (+0.16%) |
+| FCBMC 20 s + baseline FAIR remainder | 223 | 103 | 246568.010879 | +21 | -43182.918221 (-14.90%) |
+
+The online scheduler alone newly solves `cuabq8fro.aig` in 466.175481 seconds,
+but loses `cuads13.aig` and `cutarb32ro.aig`. It saves 918.194705 seconds on
+the 80 cases solved by both it and the baseline, yet the two solved-to-timeout
+regressions dominate PAR-2. It therefore does not beat baseline in isolation.
+
+The FCBMC-plus-baseline portfolio is the best measured full result. It retains
+all 82 baseline solves, adds 21, and saves 1584.647199 seconds across those 82
+common solves. Relative to FCBMC plus learned-global, it gains `cuffl11.aig`
+and restores `cutarb32ro.aig`, loses `cuabq8fro.aig`, and therefore has one
+more net solve and 1365.444926 lower PAR-2. Its 101 common solves are actually
+505.890794 seconds slower, so the score improvement comes from solved-set
+complementarity rather than broad runtime savings.
+
+These ablations show that the 20-second FCBMC front end is responsible for most
+of the absolute improvement. The learned fallback is better than the distance
+fallback in this experiment, but not better than the original FAIR fallback.
+An initially submitted pure-FCBMC run was cancelled after the intended
+FCBMC-plus-baseline definition was clarified; its partial results are excluded.
