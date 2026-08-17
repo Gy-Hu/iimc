@@ -9,6 +9,14 @@ implementation and measures it once on all HWMCC 2017 liveness cases. Later
 commits add observability, deterministic heuristics, and finally a small online
 CPU-only learner. Every experiment uses the same manifest and scoring code.
 
+## Recorded outputs
+
+* `RESULTS.md` records the completed pilot and full-suite scores.
+* `EXPERIMENTS.xlsx` contains the 223-case result matrix, per-case changes,
+  long-form raw rows, run summaries, and run provenance.
+* `LESSONS_LEARNED.md` is the postmortem for rejected ideas, invalid or
+  incomplete runs, harness failures, and the recommended restart protocol.
+
 ## Metric contract
 
 * Per-case FAIR budget: 1000 seconds.
